@@ -993,7 +993,7 @@ if __name__ == '__main__':
         i0, i1, outp = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
         tmp = outp[:-4] + '.part.mp4'
         cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
-               '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', os.environ.get('X264P', 'slow'), '-crf', os.environ.get('CRF', '16'), '-tune', 'film',
+               '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', os.environ.get('X264P', 'slow'), '-crf', os.environ.get('CRF', '16'), '-tune', 'film', '-x264-params', os.environ.get('X264X', 'rc-lookahead=40'),
                '-threads', '1', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp]
         pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         t0 = time.time()

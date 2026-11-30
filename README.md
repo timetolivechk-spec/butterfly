@@ -5,9 +5,10 @@
 ## Готовое видео
 - `robot_butterfly_1440p.mp4` — основная версия (2560×1440)
 - `robot_butterfly_1080p.mp4` — облегчённая копия для телефона
+- `robot_butterfly_instagram_4k_9x16.mp4` — вертикальная 4K-версия для Instagram Reels (2160×3840)
 - `soundtrack.wav` — эмбиент-саундтрек
 
-GitHub не принимает файлы больше 100 МБ, поэтому `robot_butterfly_1440p.mp4` и `assets/wings.npz` разрезаны на части в папке `parts/`. После клонирования выполните `./join_parts.sh` — он склеит их и проверит контрольные суммы.
+GitHub не принимает файлы больше 100 МБ, поэтому `robot_butterfly_1440p.mp4`, `robot_butterfly_instagram_4k_9x16.mp4` и `assets/wings.npz` разрезаны на части в папке `parts/`. После клонирования выполните `./join_parts.sh` — он склеит их и проверит контрольные суммы.
 
 ## Файлы проекта
 | Файл | Что делает |
