@@ -13,6 +13,7 @@ FPS = 30
 DUR = float(os.environ.get('DUR', 30.0))
 f32 = np.float32
 STRIP = 256
+FOVS = float(os.environ.get('FOVS', 1.0))
 
 # ----------------------------------------------------------------------------- assets
 E = np.load(os.path.join(HERE, 'assets', 'env.npz'))
@@ -217,7 +218,7 @@ def camera(t):
     r2 = math.cos(roll) * right + math.sin(roll) * up
     u2 = -math.sin(roll) * right + math.cos(roll) * up
     R = np.stack([r2, u2, fwd])
-    f = (W / 2) / math.tan(math.radians(fov) / 2)
+    f = (W / 2) / math.tan(math.radians(fov * FOVS) / 2)
     return C, R, f
 
 
@@ -233,6 +234,7 @@ def background(C, R, f, t):
     d[..., 2] = 1
     d /= np.linalg.norm(d, axis=-1, keepdims=True)
     dw = d @ R.astype(f32)
+    del d
     lon = np.arctan2(dw[..., 0], dw[..., 2])
     lat = np.arcsin(np.clip(dw[..., 1], -1, 1))
     mx = ((lon + np.pi) / (2 * np.pi) * NEB_W - 0.5).astype(f32)
@@ -293,6 +295,13 @@ def draw_body(bg, dw, f, PD, angr, tex, rings):
     rows = np.where(m.any(1))[0]
     cols = np.where(m.any(0))[0]
     y0, y1, x0, x1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    for ya in range(y0, y1, 320):
+        _draw_body_strip(bg, dw, f, PD, angr, tex, rings, ya, min(y1, ya + 320), x0, x1)
+
+
+def _draw_body_strip(bg, dw, f, PD, angr, tex, rings, y0, y1, x0, x1):
+    D = 1000.0
+    Rp = D * math.sin(angr)
     d = dw[y0:y1, x0:x1].astype(np.float64)
     c = PD.astype(np.float64) * D
     b = d @ c
@@ -594,7 +603,7 @@ def render_butterfly(t, C, R, f):
     Y0 = (bb[:, 1].min() // SS) * SS
     X1 = min(WR, -(-bb[:, 2].max() // SS) * SS)
     Y1 = min(HR, -(-bb[:, 3].max() // SS) * SS)
-    out = np.zeros((Y1 - Y0, X1 - X0, 4), f32)
+    small = np.zeros(((Y1 - Y0) // SS, (X1 - X0) // SS, 4), f32)
     rp_wave = (t * 0.6 % 1.0) * 1.7 - 0.25
     glow = 0.85 + 0.15 * math.sin(2 * math.pi * 0.8 * t)
     for ys in range(Y0, Y1, STRIP):
@@ -689,10 +698,12 @@ def render_butterfly(t, C, R, f):
             layers.append((cb, np.isfinite(zb).astype(f32), zb))
         if not layers:
             continue
+        so = np.zeros((hh, ww, 4), f32)
         if len(layers) == 1:
             Cc, Aa, _ = layers[0]
-            out[ys - Y0:ye - Y0, :, :3] = Cc
-            out[ys - Y0:ye - Y0, :, 3] = Aa
+            so[..., :3] = Cc
+            so[..., 3] = Aa
+            small[(ys - Y0) // SS:(ye - Y0) // SS] = cv2.resize(so, (ww // SS, hh // SS), interpolation=cv2.INTER_AREA)
             continue
         Cs = np.stack([l[0] for l in layers])
         As = np.stack([l[1] for l in layers])
@@ -707,9 +718,10 @@ def render_butterfly(t, C, R, f):
             ak = As[k]
             oc = Cs[k] + oc * (1 - ak)[..., None]
             oa = ak + oa * (1 - ak)
-        out[ys - Y0:ye - Y0, :, :3] = oc
-        out[ys - Y0:ye - Y0, :, 3] = oa
-    small = cv2.resize(out, ((X1 - X0) // SS, (Y1 - Y0) // SS), interpolation=cv2.INTER_AREA)
+        so[..., :3] = oc
+        so[..., 3] = oa
+        small[(ys - Y0) // SS:(ye - Y0) // SS] = cv2.resize(so, (ww // SS, hh // SS), interpolation=cv2.INTER_AREA)
+        del Cs, As, Zs, order, layers
     return (X0 // SS, Y0 // SS, small)
 
 
@@ -768,7 +780,7 @@ def sprite(rq):
 
 def draw_points(img, xs, ys, rads, cols):
     for x, y, r, c in zip(xs, ys, rads, cols):
-        rq = int(np.clip(round(r * 4), 2, 200))
+        rq = int(np.clip(round(r * 4), 2, 480))
         s, k = sprite(rq)
         ix, iy = int(round(x - 0.5)), int(round(y - 0.5))
         x0, y0, x1, y1 = ix - k, iy - k, ix + k + 1, iy + k + 1
@@ -793,7 +805,7 @@ def particles(C, R, f, t, zf):
     rint = f * MOTES_R / np.maximum(z, 1e-3)
     coc = A * f * np.abs(z - zf) / (np.maximum(z, 1e-3) * zf)
     rad = np.sqrt(rint ** 2 + coc ** 2 + 0.36)
-    ok &= (x > -rad) & (x < W + rad) & (y > -rad) & (y < H + rad) & (rad < 120)
+    ok &= (x > -rad) & (x < W + rad) & (y > -rad) & (y < H + rad) & (rad < 160)
     tw = 0.75 + 0.25 * np.sin(3.1 * t + MOTES_PH)
     inten = MOTES_B * tw * np.clip((rint + 0.6) / rad, 0, 1) ** 1.5 * np.clip(1.4 / (0.3 + z * 0.12), 0, 1.4)
     col = MOTES_C * inten[:, None]
@@ -815,7 +827,7 @@ def particles(C, R, f, t, zf):
     fade = (1 - age / S[:, 7]) ** 1.4 * smoothstep(0, 0.08, age) * (0.65 + 0.35 * np.sin(22 * age + S[:, 12]))
     inten = fade * np.clip((rint + 0.6) / rad, 0, 1) ** 1.5
     col = S[:, 8:11] * inten[:, None]
-    ok &= (x > -rad) & (x < W + rad) & (y > -rad) & (y < H + rad) & (rad < 120)
+    ok &= (x > -rad) & (x < W + rad) & (y > -rad) & (y < H + rad) & (rad < 160)
     res.append((x[ok], y[ok], rad[ok], col[ok], z[ok]))
     xs = np.concatenate([r[0] for r in res])
     ys = np.concatenate([r[1] for r in res])
@@ -847,7 +859,7 @@ def aces(x):
 
 
 _yy, _xx = np.mgrid[0:H, 0:W].astype(f32)
-_rad2 = ((_xx - W / 2) / (W / 2)) ** 2 + ((_yy - H / 2) / (W / 2)) ** 2
+_rad2 = ((_xx - W / 2) / (max(W, H) / 2)) ** 2 + ((_yy - H / 2) / (max(W, H) / 2)) ** 2
 VIGN = (1 - 0.32 * _rad2 ** 1.1).astype(f32)[..., None]
 _grain_rng = np.random.default_rng(99)
 
@@ -878,7 +890,7 @@ def post(img, t, C, R, f, bscreen, balpha, bcol):
             if -50 < sx < W + 50 and -50 < sy < H + 50:
                 occ = float(trans[int(np.clip(ly, 0, H // 4 - 1)), int(np.clip(lx, 0, W // 4 - 1))].mean())
                 sp = np.zeros((H // 2, W // 2), f32)
-                L = W * 0.20
+                L = max(W, H) * 0.20
                 for j in range(6):
                     a = math.radians(j * 60 + 12 + 4 * math.sin(t * 0.3))
                     for m in range(14):
@@ -981,7 +993,7 @@ if __name__ == '__main__':
         i0, i1, outp = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
         tmp = outp[:-4] + '.part.mp4'
         cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
-               '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-tune', 'film',
+               '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', os.environ.get('X264P', 'slow'), '-crf', os.environ.get('CRF', '16'), '-tune', 'film',
                '-threads', '1', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', tmp]
         pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         t0 = time.time()
